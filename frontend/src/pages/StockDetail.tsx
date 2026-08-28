@@ -14,6 +14,14 @@ import { echarts } from '../lib/echarts';
 import type { EChartsType, EChartsOption } from '../lib/echarts';
 import { useRef, useCallback } from 'react';
 
+function fmtAmount(val: number | null): string {
+  if (val === null || val === undefined) return '—';
+  const abs = Math.abs(val);
+  if (abs >= 1e8) return `${(val / 1e8).toFixed(2)}亿`;
+  if (abs >= 1e4) return `${(val / 1e4).toFixed(2)}万`;
+  return val.toFixed(2);
+}
+
 export default function StockDetailPage() {
   const { code } = useParams<{ code: string }>();
   const [detail, setDetail] = useState<StockDetail | null>(null);
@@ -25,6 +33,14 @@ export default function StockDetailPage() {
   const [finLoading, setFinLoading] = useState(true);
   const radarRef = useRef<HTMLDivElement>(null);
   const radarInstance = useRef<EChartsType | null>(null);
+
+  // 组件卸载时释放 echarts 实例，避免路由切换后内存累积
+  useEffect(() => {
+    return () => {
+      radarInstance.current?.dispose();
+      radarInstance.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!code) return;
@@ -134,7 +150,7 @@ export default function StockDetailPage() {
         <div className="loading">财务数据加载中……</div>
       ) : financials.length > 0 ? (
         <div className="financial-section">
-          <h3>财务数据（最近 4 季度）</h3>
+          <h3>财务数据（最近年报）</h3>
           <div className="table-wrapper">
             <table className="stock-table">
               <thead>
@@ -152,8 +168,8 @@ export default function StockDetailPage() {
                 {financials.map((f: FinancialHistoryItem, i: number) => (
                   <tr key={i}>
                     <td>{f.quarter || '—'}</td>
-                    <td className="mono">{f.revenue?.toFixed(2) ?? '—'}</td>
-                    <td className="mono">{f.profit?.toFixed(2) ?? '—'}</td>
+                    <td className="mono">{fmtAmount(f.revenue)}</td>
+                    <td className="mono">{fmtAmount(f.profit)}</td>
                     <td className="mono">{f.roe?.toFixed(2) ?? '—'}</td>
                     <td className="mono">{f.gross_margin?.toFixed(2) ?? '—'}</td>
                     <td className="mono">{f.revenue_growth?.toFixed(2) ?? '—'}</td>

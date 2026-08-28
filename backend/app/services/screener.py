@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 # 金融行业关键词
 FINANCIAL_KEYWORDS = r"银行|证券|保险|信托|期货|租赁|AMC|金融|基金|人保|太保|金租|人寿|财险|再保险|投资保险"
 
+# 名称含金融关键词但并非金融行业的例外（如“金融街”是房地产开发，不是金融公司）。
+# 行业字段缺失（新浪/腾讯降级源）时按名称兜底过滤，白名单豁免。
+FINANCIAL_NAME_WHITELIST = {"金融街"}
+
 # 因子权重
 FACTOR_WEIGHTS = {
     "quality": 0.35,
@@ -37,9 +41,18 @@ SUB_WEIGHTS = {
 def _check_financial(name: str, industry: str) -> bool:
     """检查是否金融股"""
     import re
-    if industry and re.search(FINANCIAL_KEYWORDS, str(industry), re.IGNORECASE):
-        return True
-    if name and re.search(FINANCIAL_KEYWORDS, str(name), re.IGNORECASE):
+    name_s = str(name) if name else ""
+    industry_s = str(industry) if industry else ""
+
+    # 行业字段可信时以行业为准：行业命中即金融；行业不命中即放行，
+    # 避免“金融街”（房地产开发）等名称含“金融”的非金融股被误杀。
+    if industry_s:
+        return bool(re.search(FINANCIAL_KEYWORDS, industry_s, re.IGNORECASE))
+
+    # 降级源缺少行业字段：名称关键词兜底过滤
+    if name_s in FINANCIAL_NAME_WHITELIST:
+        return False
+    if re.search(FINANCIAL_KEYWORDS, name_s, re.IGNORECASE):
         return True
     return False
 

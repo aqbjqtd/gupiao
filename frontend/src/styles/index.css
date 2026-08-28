@@ -183,6 +183,16 @@ body {
   font-size: 0.9rem;
 }
 
+.refresh-msg {
+  background: rgba(240, 185, 11, 0.08);
+  border: 1px solid rgba(240, 185, 11, 0.25);
+  color: #d4a504;
+  padding: 10px 16px;
+  border-radius: 6px;
+  margin-bottom: 16px;
+  font-size: 0.88rem;
+}
+
 .loading {
   text-align: center;
   padding: 80px 20px;

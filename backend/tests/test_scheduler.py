@@ -1,6 +1,7 @@
 """调度器单元测试：防抖冷却、并发跳过、刷新状态机（mock 数据获取层）。"""
 
 import asyncio
+from datetime import datetime
 import time
 
 import pandas as pd
@@ -14,6 +15,59 @@ def _run(coro):
 
 def _fresh_status():
     return {"is_running": False, "last_refresh": None, "message": ""}
+
+
+def test_is_trading_day_uses_calendar(monkeypatch):
+    """交易日历加载后按真实交易日判断（跳过节假日/周末）。"""
+    monkeypatch.setattr(
+        scheduler,
+        "_trade_dates",
+        {"2026-10-09", "2026-10-12"},  # 模拟：国庆调休后的交易日
+    )
+    assert scheduler.is_trading_day(datetime(2026, 10, 9, 9, 0)) is True
+    assert scheduler.is_trading_day(datetime(2026, 10, 10, 9, 0)) is False  # 周六
+
+
+def test_is_trading_day_fallback_weekday():
+    """日历未加载时回退周一~周五判断。"""
+    assert scheduler.is_trading_day(datetime(2026, 8, 28)) is True   # 周五
+    assert scheduler.is_trading_day(datetime(2026, 8, 29)) is False  # 周六
+
+
+def test_scheduled_refresh_skips_on_non_trading_day(monkeypatch):
+    """定时刷新入口在非交易日直接跳过，不触发完整刷新。"""
+    called = []
+
+    async def fake_ensure():
+        pass
+
+    async def fake_full_refresh():
+        called.append(1)
+
+    monkeypatch.setattr(scheduler, "_ensure_trade_dates", fake_ensure)
+    monkeypatch.setattr(scheduler, "run_full_refresh", fake_full_refresh)
+    monkeypatch.setattr(scheduler, "is_trading_day", lambda d=None: False)
+
+    _run(scheduler._scheduled_refresh())
+    assert called == []
+
+
+def test_scheduled_refresh_runs_on_trading_day(monkeypatch):
+    """交易日则走完整刷新。"""
+    called = []
+
+    async def fake_ensure():
+        pass
+
+    async def fake_full_refresh():
+        called.append(1)
+
+    monkeypatch.setattr(scheduler, "_ensure_trade_dates", fake_ensure)
+    monkeypatch.setattr(scheduler, "run_full_refresh", fake_full_refresh)
+    monkeypatch.setattr(scheduler, "is_trading_day", lambda d=None: True)
+
+    _run(scheduler._scheduled_refresh())
+    assert called == [1]
 
 
 def test_refresh_skipped_when_in_cooldown(monkeypatch):

@@ -6,10 +6,12 @@ import math
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import select, func
 
+from app.config import settings
 from app.database import async_session, ScreenResult
-from app.services.data_fetcher import fetch_financial_data
+from app.services.cache import get_cache
+from app.services.data_fetcher import CACHE_FINANCIAL, fetch_financial_data
 from app.services.kline import fetch_kline_data
 from app.services.scheduler import run_full_refresh, get_refresh_status
 from app.schemas import StockItem, KlineResponse, StockDetail, RefreshStatus
@@ -30,14 +32,28 @@ _KLINE_FETCH_TIMEOUT = 15.0      # 秒
 @router.get("/health")
 async def health():
     """健康检查"""
-    return {"status": "ok", "time": datetime.now().isoformat()}
+    async with async_session() as session:
+        stmt = select(func.max(ScreenResult.refreshed_at))
+        last_refresh = (await session.execute(stmt)).scalar_one()
+    now = datetime.now()
+    # 数据新鲜度：超过行情缓存有效期（默认 4h）视为过期
+    data_stale = (
+        last_refresh is None
+        or (now - last_refresh).total_seconds() > settings.cache_ttl_spot
+    )
+    return {
+        "status": "ok",
+        "time": now.isoformat(),
+        "last_refresh": last_refresh.isoformat() if last_refresh else None,
+        "data_stale": data_stale,
+    }
 
 
 @router.get("/stocks", response_model=list[StockItem])
 async def get_stocks():
     """获取 Top 20 筛选结果"""
     async with async_session() as session:
-        stmt = select(ScreenResult).order_by(ScreenResult.rank).limit(20)
+        stmt = select(ScreenResult).order_by(ScreenResult.rank).limit(settings.top_n)
         result = await session.execute(stmt)
         stocks = result.scalars().all()
         return stocks
@@ -147,7 +163,17 @@ def _clean_json_float(val):
 
 
 async def _get_financial_history(code: str) -> list[dict]:
-    """从财报缓存取该股最近几期数据（含报告年份）。"""
+    """从财报缓存取该股最近几期数据（含报告年份）。
+
+    快路径：直接读缓存原始记录并按 code 过滤，避免为单只股票重建
+    全市场 DataFrame；冷缓存时才走网络抓取（带超时降级）。
+    """
+    cached = await get_cache(CACHE_FINANCIAL)
+    if cached is not None:
+        rows = [r for r in cached if str(r.get("code", "")).zfill(6) == code]
+        rows.sort(key=lambda r: r.get("year", 0), reverse=True)
+        return [_build_financial_record(r) for r in rows[:4]]
+
     try:
         fin_df = await asyncio.wait_for(
             fetch_financial_data(), timeout=_FINANCIAL_FETCH_TIMEOUT
@@ -167,13 +193,18 @@ async def _get_financial_history(code: str) -> list[dict]:
 
     records = []
     for _, row in stock_fin.iterrows():
-        records.append({
-            "quarter": f"{int(row['year'])}年报",
-            "revenue": _clean_json_float(row.get("revenue")),
-            "profit": _clean_json_float(row.get("profit")),
-            "roe": _clean_json_float(row.get("roe")),
-            "gross_margin": _clean_json_float(row.get("gross_margin")),
-            "revenue_growth": _clean_json_float(row.get("revenue_growth")),
-            "profit_growth": _clean_json_float(row.get("profit_growth")),
-        })
+        records.append(_build_financial_record(row.to_dict()))
     return records
+
+
+def _build_financial_record(row: dict) -> dict:
+    """将财报行（缓存记录或 DataFrame 行）转为 API 响应记录。"""
+    return {
+        "quarter": f"{int(row.get('year', 0))}年报",
+        "revenue": _clean_json_float(row.get("revenue")),
+        "profit": _clean_json_float(row.get("profit")),
+        "roe": _clean_json_float(row.get("roe")),
+        "gross_margin": _clean_json_float(row.get("gross_margin")),
+        "revenue_growth": _clean_json_float(row.get("revenue_growth")),
+        "profit_growth": _clean_json_float(row.get("profit_growth")),
+    }

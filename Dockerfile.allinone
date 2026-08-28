@@ -18,8 +18,11 @@ RUN pip install --no-cache-dir --no-compile -r requirements.txt \
 
 # ===== Stage 3: 运行时（单容器，前端+后端合并）=====
 FROM python:3.11-alpine
-RUN apk add --no-cache libcurl libxml2 libxslt
+RUN apk add --no-cache libcurl libxml2 libxslt tzdata
 WORKDIR /app
+
+# 定时刷新依赖本地时区（APScheduler 按 Asia/Shanghai 的 9:20/11:30/14:30 触发）
+ENV TZ=Asia/Shanghai
 
 # Python 依赖
 COPY --from=python-builder /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages

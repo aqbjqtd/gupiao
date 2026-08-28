@@ -7,6 +7,7 @@ import pytest
 from app.services.screener import (
     FACTOR_WEIGHTS,
     SUB_WEIGHTS,
+    _check_financial,
     _calculate_scores,
     _safe_float,
     _winsorize,
@@ -57,6 +58,18 @@ def test_hard_filters_exclude_st_financial_low_roe():
     assert "600002" not in codes  # 金融股
     assert "000003" not in codes  # ST
     assert "600004" not in codes  # ROE 不足 + 无分红
+
+
+def test_financial_filter_trusts_industry_and_whitelist():
+    """回归：行业字段可信时以行业为准；名称含“金融”的地产股（金融街）不应误杀。"""
+    # 行业为房地产开发（东财源）：不视为金融
+    assert not _check_financial("金融街", "房地产开发")
+    # 行业缺失（新浪/腾讯降级源）：白名单豁免
+    assert not _check_financial("金融街", None)
+    # 行业缺失：名称关键词兜底仍能拦截真金融股
+    assert _check_financial("平安银行", None)
+    # 行业命中关键词：即使名称不含也拦截
+    assert _check_financial("某某控股", "证券")
 
 
 def test_rank_assigned_sequentially():
