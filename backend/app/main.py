@@ -48,7 +48,7 @@ async def lifespan(app: FastAPI):
     await init_db()
     logger.info("数据库初始化完成")
 
-    # 启动调度器（每日 16:30 自动刷新）
+    # 启动调度器（工作日 9:20/11:30/14:30 三档自动刷新）
     start_scheduler()
 
     # 后台首次刷新（不阻塞启动）
@@ -69,11 +69,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS
+# CORS：仅放行开发端口（单容器同源部署无需跨域，收紧默认值）
+_allowed_origins = [
+    o.strip() for o in settings.cors_origins.split(",") if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,  # 单容器同源部署，无需携带凭据的跨域请求
+    allow_origins=_allowed_origins,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

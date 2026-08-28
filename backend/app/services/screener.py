@@ -25,7 +25,9 @@ FACTOR_WEIGHTS = {
 
 SUB_WEIGHTS = {
     "quality": {"roe": 0.40, "gross_margin": 0.35, "cf_quality": 0.25},
-    "dividend": {"dividend_yield": 0.60, "dividend_consistency": 0.40},
+    # 分红持续性：akshare stock_history_dividend 仅提供"年均股息"聚合值，
+    # 无法计算真实连续分红年数，故以年均股息强度(dividend_strength)作为可持续性代理。
+    "dividend": {"dividend_yield": 0.60, "dividend_strength": 0.40},
     "value": {"pe": 0.50, "pb": 0.30, "ps": 0.20},
     "growth": {"revenue_growth": 0.50, "profit_growth": 0.50},
     "momentum": {"return_60d": 0.60, "turnover_quality": 0.40},
@@ -219,9 +221,10 @@ def _calculate_scores(df: pd.DataFrame) -> Dict[str, pd.Series]:
 
     # ---- 分红评分（越高越好） ----
     dy_score = _percentile_rank(df["dividend_yield"].fillna(0))
-    div_consistency = _percentile_rank(df["avg_dividend"].fillna(0))
+    # 分红强度：年均股息均值（元/10股）的百分位，作为分红持续性代理
+    div_strength = _percentile_rank(df["avg_dividend"].fillna(0))
     result["dividend"] = (dy_score * SUB_WEIGHTS["dividend"]["dividend_yield"]
-                          + div_consistency * SUB_WEIGHTS["dividend"]["dividend_consistency"])
+                          + div_strength * SUB_WEIGHTS["dividend"]["dividend_strength"])
 
     # ---- 估值评分（越低越好） ----
     pe_score = _reverse_percentile_rank(_value_factor_series(df["pe"]))

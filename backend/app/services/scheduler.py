@@ -24,7 +24,7 @@ _refresh_status: dict = {
 }
 # 防抖：两次全刷新之间至少间隔 5 分钟
 _last_full_attempt: float = 0.0
-_MIN_REFRESH_COOLDOWN = 300  # 5 秒改成 300 秒（5 分钟）
+_MIN_REFRESH_COOLDOWN = 300  # 5 分钟
 
 
 async def run_full_refresh():

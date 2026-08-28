@@ -42,8 +42,10 @@
 fetch_spot_data()
 ├─ [主源] ak.stock_zh_a_spot_em() 接入东方财富
 │    └─ 失败 → 日志记录
-├─ [降级] Sina API 直连（vf stock.finance.sina.com.cn）
-│    └─ 5528只股票，含PE/PB/市值/换手率
+├─ [降级1] Sina API 直连（vip.stock.finance.sina.com.cn）
+│    └─ 含PE/PB/市值/换手率，缺 industry/high_60d
+├─ [降级2] 腾讯财经 getBoardRankList（proxy.finance.qq.com）
+│    └─ 含60日涨跌幅 zdf_d60，仅缺 industry
 └─ [兜底] 过期缓存
 
 fetch_kline_data(code)
@@ -69,9 +71,10 @@ fetch_dividend_data()
 
 ## 已知限制
 
-- 新浪源降级时 `industry` 字段为 null（金融股过滤依赖名称关键词匹配）
-- 新浪源降级时 `high_60d` 为 null（动量因子中的60日涨幅不评分）
-- 新浪K线为未复权数据，非严格前复权
+- 新浪/腾讯源降级时 `industry` 字段为 null（金融股过滤依赖名称关键词匹配）
+- 新浪源降级时 `high_60d` 为 null（动量因子降级用当日涨跌幅 `change_pct` 近似）
+- 新浪K线为未复权数据，非严格前复权（MA 由本地统一计算，两源口径一致）
+- 分红持续性子因子以"年均股息强度"代理（数据源仅提供年均股息聚合值，无逐年分红明细）
 
 ## 项目结构
 
@@ -89,9 +92,13 @@ fetch_dividend_data()
 │   │   │   └── stocks.py        # /api/stocks 路由
 │   │   └── services/
 │   │       ├── __init__.py
-│   │       ├── data_fetcher.py  # 双源数据获取（akshare→新浪）+ 重试
+│   │       ├── data_fetcher.py  # 三源数据获取（东财→新浪→腾讯）+ 重试
+│   │       ├── kline.py         # 前复权 K 线 + MA 本地计算 + 内存缓存
 │   │       ├── screener.py      # 五维因子计算 + 评分 + 筛选
-│   │       └── scheduler.py     # APScheduler + 防抖
+│   │       ├── scheduler.py     # APScheduler + 防抖
+│   │       ├── cache.py         # SQLite 缓存读写
+│   │       ├── rate_limit.py    # 限速 + 指数退避重试
+│   │       └── numeric.py       # 数值清洗（NaN/Inf 安全）
 │   ├── requirements.txt
 │   ├── Dockerfile
 │   ├── .env
@@ -168,11 +175,11 @@ fetch_dividend_data()
 
 ## 调度策略
 
-- 每日 11:30 午盘 + 14:00 午后自动刷新（APScheduler）
+- 工作日 9:20 开盘前 + 11:30 午盘 + 14:30 尾盘前三档自动刷新（APScheduler）
 - 启动时 5s 后后台首次刷新（不阻塞启动）
-- 缓存有效期：行情 4h、财报 24h、分红 24h
+- 缓存有效期：行情 4h、财报 7 天、分红 30 天
 - 两次全刷新最小间隔 5 分钟（防抖）
-- POST /api/refresh 手动触发（异步）
+- POST /api/refresh 手动触发（异步，任务引用保留防 GC）
 
 ## 部署方式
 

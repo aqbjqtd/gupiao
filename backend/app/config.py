@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # 连接超时
     akshare_timeout: int = 120        # 单次 akshare 调用超时（秒）
 
+    # CORS 允许来源（逗号分隔）。单容器部署前后端同源，无需跨域；
+    # 本地开发时 Vite dev server (5173) 需要放行。
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
     # 硬过滤参数
     min_roe: float = 5.0           # 最小 ROE (%)
     min_dividend_yield: float = 0.3  # 最小股息率 (%)

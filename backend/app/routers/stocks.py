@@ -17,6 +17,10 @@ from app.schemas import StockItem, KlineResponse, StockDetail, RefreshStatus
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+# 手动刷新任务引用：ensure_future 不持有引用时，任务可能被 GC 中断，
+# 模块级引用保证后台刷新任务完整运行。
+_refresh_task: "asyncio.Task | None" = None
+
 # 冷缓存下网络抓取可能很慢，详情页/图表接口不应被阻塞：
 # 财报历史超时则返回空数组，K 线超时则返回明确的 504
 _FINANCIAL_FETCH_TIMEOUT = 10.0  # 秒
@@ -119,7 +123,8 @@ async def get_financial(code: str):
 @router.post("/refresh")
 async def trigger_refresh():
     """手动触发刷新"""
-    asyncio.ensure_future(run_full_refresh())
+    global _refresh_task
+    _refresh_task = asyncio.create_task(run_full_refresh())
     return {"message": "刷新任务已启动", "status": get_refresh_status()}
 
 

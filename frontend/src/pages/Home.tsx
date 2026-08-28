@@ -1,13 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { fetchStocks, fetchRefreshStatus, StockItem } from '../api/stocks';
 import StockTable from '../components/StockTable';
+import { sortStocks, SortField } from '../lib/sort';
 
 export default function Home() {
   const [stocks, setStocks] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
-  const [sortField, setSortField] = useState<keyof StockItem | null>('rank');
+  const [sortField, setSortField] = useState<SortField>('rank');
   const [sortAsc, setSortAsc] = useState(true);
 
   const loadStocks = useCallback(async () => {
@@ -36,7 +37,7 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [loadStocks, loadStatus]);
 
-  const handleSort = (field: keyof StockItem) => {
+  const handleSort = (field: SortField) => {
     if (sortField === field) {
       setSortAsc(!sortAsc);
     } else {
@@ -45,20 +46,8 @@ export default function Home() {
     }
   };
 
-  // 排序
-  let sortedStocks = [...stocks];
-  if (sortField) {
-    sortedStocks.sort((a, b) => {
-      const aVal = a[sortField];
-      const bVal = b[sortField];
-      if (aVal === null || aVal === undefined) return 1;
-      if (bVal === null || bVal === undefined) return -1;
-      if (typeof aVal === 'string' && typeof bVal === 'string') {
-        return sortAsc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
-      }
-      return sortAsc ? Number(aVal) - Number(bVal) : Number(bVal) - Number(aVal);
-    });
-  }
+  // 排序（逻辑抽到 lib/sort.ts 便于单测）
+  const sortedStocks = sortStocks(stocks, sortField, sortAsc);
 
   return (
     <div className="home-page">
