@@ -129,20 +129,7 @@ export default function StockDetailPage() {
         <div ref={radarRef} className="radar-chart" />
       </div>
 
-      {/* K 线 */}
-      {klineLoading ? (
-        <div className="loading">K 线加载中……</div>
-      ) : kline && kline.data ? (
-        <KLineChart
-          data={kline.data}
-          months={months}
-          onMonthsChange={setMonths}
-        />
-      ) : (
-        <div className="error-banner">K 线数据加载失败</div>
-      )}
-
-      {/* 财务数据（异步加载） */}
+      {/* 财务数据（异步加载，置于 K 线之前） */}
       {finLoading ? (
         <div className="loading">财务数据加载中……</div>
       ) : financials.length > 0 ? (
@@ -178,6 +165,19 @@ export default function StockDetailPage() {
           </div>
         </div>
       ) : null}
+
+      {/* K 线 */}
+      {klineLoading ? (
+        <div className="loading">K 线加载中……</div>
+      ) : kline && kline.data ? (
+        <KLineChart
+          data={kline.data}
+          months={months}
+          onMonthsChange={setMonths}
+        />
+      ) : (
+        <div className="error-banner">K 线数据加载失败</div>
+      )}
     </div>
   );
 }
