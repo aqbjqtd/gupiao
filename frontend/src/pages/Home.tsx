@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { fetchStocks, fetchRefreshStatus, StockItem } from '../api/stocks';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { fetchStocks, fetchRefreshStatus, triggerRefresh, StockItem } from '../api/stocks';
 import StockTable from '../components/StockTable';
 import { sortStocks, SortField } from '../lib/sort';
 
@@ -8,8 +8,11 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [lastRefresh, setLastRefresh] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
   const [sortField, setSortField] = useState<SortField>('rank');
   const [sortAsc, setSortAsc] = useState(true);
+  const prevRunningRef = useRef(false);
 
   const loadStocks = useCallback(async () => {
     try {
@@ -27,8 +30,28 @@ export default function Home() {
     try {
       const status = await fetchRefreshStatus();
       setLastRefresh(status.last_refresh);
+      setRefreshing(status.is_running);
+      // 刷新完成：重新拉取列表，让表格数据自动更新（含定时刷新场景）
+      if (prevRunningRef.current && !status.is_running) {
+        loadStocks();
+        setRefreshMsg(null);
+      }
+      prevRunningRef.current = status.is_running;
     } catch (_) {}
-  }, []);
+  }, [loadStocks]);
+
+  const handleRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshMsg(null);
+    try {
+      const res = await triggerRefresh();
+      await loadStatus();
+      // 展示后端状态消息（如冷却提示），刷新中由按钮态体现
+      if (res?.status?.message) setRefreshMsg(res.status.message);
+    } catch (e: any) {
+      setRefreshMsg(e.message || '刷新失败');
+    }
+  }, [refreshing, loadStatus]);
 
   useEffect(() => {
     loadStocks();
@@ -60,6 +83,13 @@ export default function Home() {
               {lastRefresh && <>, 最近更新：{lastRefresh}</>}）
             </span>
           </h2>
+          <button
+            className="refresh-btn"
+            onClick={handleRefresh}
+            disabled={refreshing}
+          >
+            {refreshing ? '刷新中…' : '刷新数据'}
+          </button>
         </div>
         <div className="holding-hint">
           <span className="hint-icon">📊</span>
@@ -69,6 +99,7 @@ export default function Home() {
       </div>
 
       {error && <div className="error-banner">⚠️ {error}</div>}
+      {refreshMsg && <div className="refresh-msg">ℹ️ {refreshMsg}</div>}
 
       {loading ? (
         <div className="loading">加载中……</div>

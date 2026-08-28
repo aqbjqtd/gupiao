@@ -30,6 +30,17 @@ def test_health_ok():
     body = resp.json()
     assert body["status"] == "ok"
     assert "time" in body
+    assert "last_refresh" in body
+    assert "data_stale" in body
+
+
+def test_health_empty_db_reports_stale_data():
+    """无筛选结果时健康检查应标记数据过期（而非假装健康）。"""
+    client = TestClient(app)
+    resp = client.get("/api/health")
+    body = resp.json()
+    assert body["last_refresh"] is None
+    assert body["data_stale"] is True
 
 
 def test_get_stocks_returns_db_rows():
@@ -158,6 +169,36 @@ def test_financial_history_timeout_returns_empty(monkeypatch):
 
     result = _run(stocks_router._get_financial_history("600001"))
     assert result == []
+
+
+def test_financial_history_fast_path_uses_cache(monkeypatch):
+    """快路径：缓存命中时按 code 过滤原始记录，不触发全市场抓取。"""
+    cached = [
+        {"code": "600001", "year": 2024, "roe": 12.0, "gross_margin": 38.0,
+         "revenue_growth": 8.0, "profit_growth": 9.0,
+         "revenue": 9e8, "profit": float("nan")},
+        {"code": "600001", "year": 2025, "roe": 15.0, "gross_margin": 40.0,
+         "revenue_growth": 10.0, "profit_growth": 12.0,
+         "revenue": 1e9, "profit": 1.2e8},
+        {"code": "600002", "year": 2025, "roe": 99.0, "gross_margin": 99.0,
+         "revenue_growth": 99.0, "profit_growth": 99.0,
+         "revenue": 1.0, "profit": 1.0},
+    ]
+
+    async def fake_get_cache(cache_type):
+        return cached
+
+    async def unexpected_fetch():
+        raise AssertionError("缓存命中时不应触发全市场抓取")
+
+    monkeypatch.setattr(stocks_router, "get_cache", fake_get_cache)
+    monkeypatch.setattr(stocks_router, "fetch_financial_data", unexpected_fetch)
+
+    result = _run(stocks_router._get_financial_history("600001"))
+    assert len(result) == 2  # 只取目标股票，最多 4 期
+    assert result[0]["quarter"] == "2025年报"  # 最新在前
+    assert result[1]["quarter"] == "2024年报"
+    assert result[1]["profit"] is None  # NaN → None
 
 
 def test_financial_history_fetch_error_returns_empty(monkeypatch):

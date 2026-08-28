@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile.allinone
     ports:
       - "18080:8000"
+    environment:
+      - TZ=Asia/Shanghai
     volumes:
       - ./data:/app/data
     restart: unless-stopped

@@ -3,12 +3,16 @@
 import time
 import logging
 from datetime import datetime
+from typing import Optional
 
+import akshare as ak
+import pandas as pd
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from app.config import settings
 from app.services.data_fetcher import fetch_spot_data, fetch_financial_data, fetch_dividend_data
+from app.services.rate_limit import run_akshare
 from app.services.screener import run_screener, save_results
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,46 @@ _refresh_status: dict = {
 # 防抖：两次全刷新之间至少间隔 5 分钟
 _last_full_attempt: float = 0.0
 _MIN_REFRESH_COOLDOWN = 300  # 5 分钟
+
+# 交易日历缓存：akshare 官方交易日历（含节假日/调休），加载失败回退“周一~周五”近似
+_trade_dates: Optional[set[str]] = None
+_trade_dates_loading = False
+
+
+async def _ensure_trade_dates():
+    """懒加载 A 股交易日历，供定时任务跳过节假日。"""
+    global _trade_dates, _trade_dates_loading
+    if _trade_dates is not None or _trade_dates_loading:
+        return
+    _trade_dates_loading = True
+    try:
+        df = await run_akshare(ak.tool_trade_date_hist_sina)
+        if df is not None and not df.empty and "trade_date" in df.columns:
+            _trade_dates = set(pd.to_datetime(df["trade_date"]).dt.strftime("%Y-%m-%d"))
+            logger.info(f"交易日历已加载：{len(_trade_dates)} 个交易日")
+        else:
+            logger.warning("交易日历返回空数据，定时刷新回退工作日判断")
+    except Exception as e:
+        logger.warning(f"交易日历加载失败，定时刷新回退工作日判断: {e}")
+    finally:
+        _trade_dates_loading = False
+
+
+def is_trading_day(d: Optional[datetime] = None) -> bool:
+    """判断是否为 A 股交易日；交易日历未加载时按周一~周五近似。"""
+    d = d or datetime.now()
+    if _trade_dates is not None:
+        return d.strftime("%Y-%m-%d") in _trade_dates
+    return d.weekday() < 5
+
+
+async def _scheduled_refresh():
+    """定时刷新入口：先跳过非交易日，再执行完整刷新。"""
+    await _ensure_trade_dates()
+    if not is_trading_day():
+        logger.info("今天非 A 股交易日，跳过定时刷新")
+        return
+    await run_full_refresh()
 
 
 async def run_full_refresh():
@@ -87,7 +131,7 @@ def start_scheduler():
     """启动 APScheduler"""
     # 开盘前刷新（工作日 9:20，集合竞价后——当天买入者第一决策点）
     scheduler.add_job(
-        run_full_refresh,
+        _scheduled_refresh,
         CronTrigger(hour=9, minute=20, day_of_week='mon-fri'),
         id="premarket_refresh",
         replace_existing=True,
@@ -96,7 +140,7 @@ def start_scheduler():
 
     # 午盘刷新（工作日 11:30 午盘收盘）
     scheduler.add_job(
-        run_full_refresh,
+        _scheduled_refresh,
         CronTrigger(hour=11, minute=30, day_of_week='mon-fri'),
         id="morning_refresh",
         replace_existing=True,
@@ -105,7 +149,7 @@ def start_scheduler():
 
     # 尾盘前刷新（工作日 14:30，尾盘方向定型前——当天买入者最后决策点）
     scheduler.add_job(
-        run_full_refresh,
+        _scheduled_refresh,
         CronTrigger(hour=14, minute=30, day_of_week='mon-fri'),
         id="afternoon_refresh",
         replace_existing=True,

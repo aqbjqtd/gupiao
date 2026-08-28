@@ -13,6 +13,14 @@ export default function KLineChart({ data, months, onMonthsChange }: Props) {
   const chartRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<EChartsType | null>(null);
 
+  // 组件卸载时释放 echarts 实例，避免详情页切换后内存累积
+  useEffect(() => {
+    return () => {
+      instanceRef.current?.dispose();
+      instanceRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     if (!chartRef.current) return;
     if (!instanceRef.current) {

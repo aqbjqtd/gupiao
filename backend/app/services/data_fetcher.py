@@ -29,6 +29,11 @@ from app.services.rate_limit import (
 
 logger = logging.getLogger(__name__)
 
+# 缓存键（带版本号：数据结构变更时 bump 版本，避免旧缓存缺列被下游误用）
+CACHE_SPOT = "spot_v2"
+CACHE_FINANCIAL = "financial_v2"
+CACHE_DIVIDEND = "dividend_v2"
+
 
 # ========================================================================
 # 1. 全市场实时行情：东方财富（akshare）优先 → Sina API 降级 → 腾讯降级
@@ -290,7 +295,7 @@ async def fetch_spot_data(force: bool = False) -> Optional[pd.DataFrame]:
     """
     # 检查缓存
     if not force:
-        cached = await get_cache("spot")
+        cached = await get_cache(CACHE_SPOT)
         if cached is not None and len(cached) > 100:
             logger.info(f"使用缓存行情数据 ({len(cached)} 只, 有效期内)")
             return pd.DataFrame(cached)
@@ -331,7 +336,7 @@ async def fetch_spot_data(force: bool = False) -> Optional[pd.DataFrame]:
     # —— 兜底：过期缓存 ——
     if result is None or result.empty:
         logger.warning("三路源均失败，尝试过期缓存兜底……")
-        stale = await get_cache_stale("spot")
+        stale = await get_cache_stale(CACHE_SPOT)
         if stale is not None:
             logger.warning("使用过期缓存兜底")
             return pd.DataFrame(stale)
@@ -339,7 +344,7 @@ async def fetch_spot_data(force: bool = False) -> Optional[pd.DataFrame]:
 
     # 缓存并返回
     records = result.to_dict(orient="records")
-    await set_cache("spot", records, settings.cache_ttl_spot)
+    await set_cache(CACHE_SPOT, records, settings.cache_ttl_spot)
     logger.info(f"全市场行情已缓存：{len(result)} 只股票")
     return result
 
@@ -361,7 +366,7 @@ async def fetch_financial_data(force: bool = False) -> Optional[pd.DataFrame]:
     """
     # 检查缓存（v2：缓存内容新增 year/revenue/profit/cf_ps 字段，版本号避免旧缓存缺列）
     if not force:
-        cached = await get_cache("financial_v2")
+        cached = await get_cache(CACHE_FINANCIAL)
         if cached is not None:
             logger.info(f"使用缓存财报数据 ({len(cached)} 条, 有效期内)")
             return pd.DataFrame(cached)
@@ -391,7 +396,7 @@ async def fetch_financial_data(force: bool = False) -> Optional[pd.DataFrame]:
 
     if not all_dfs:
         logger.error("所有年份财报获取失败")
-        stale = await get_cache_stale("financial_v2")
+        stale = await get_cache_stale(CACHE_FINANCIAL)
         if stale is not None:
             logger.warning("使用过期财报缓存兜底")
             return pd.DataFrame(stale)
@@ -400,7 +405,7 @@ async def fetch_financial_data(force: bool = False) -> Optional[pd.DataFrame]:
     df_all = pd.concat(all_dfs, ignore_index=True)
     result = _normalize_financial(df_all)
     records = result.to_dict(orient="records")
-    await set_cache("financial_v2", records, settings.cache_ttl_financial)
+    await set_cache(CACHE_FINANCIAL, records, settings.cache_ttl_financial)
     logger.info(f"财报数据已缓存：{len(result)} 条记录")
     return result
 
@@ -488,7 +493,7 @@ async def fetch_dividend_data(force: bool = False) -> Optional[pd.DataFrame]:
       年均股息 → avg_dividend_per_10（单位：元/10股）
     """
     if not force:
-        cached = await get_cache("dividend")
+        cached = await get_cache(CACHE_DIVIDEND)
         if cached is not None:
             logger.info(f"使用缓存分红数据 ({len(cached)} 条, 有效期内)")
             return pd.DataFrame(cached)
@@ -498,7 +503,7 @@ async def fetch_dividend_data(force: bool = False) -> Optional[pd.DataFrame]:
         df = await akshare_with_retry("dividend", ak.stock_history_dividend)
     except Exception as e:
         logger.error(f"获取分红数据完全失败: {e}")
-        stale = await get_cache_stale("dividend")
+        stale = await get_cache_stale(CACHE_DIVIDEND)
         if stale is not None:
             logger.warning("使用过期分红缓存兜底")
             return pd.DataFrame(stale)
@@ -510,7 +515,7 @@ async def fetch_dividend_data(force: bool = False) -> Optional[pd.DataFrame]:
 
     result = _normalize_dividend(df)
     records = result.to_dict(orient="records")
-    await set_cache("dividend", records, settings.cache_ttl_dividend)
+    await set_cache(CACHE_DIVIDEND, records, settings.cache_ttl_dividend)
     logger.info(f"分红数据已缓存：{len(result)} 条记录")
     return result
 
@@ -527,4 +532,3 @@ def _normalize_dividend(df: pd.DataFrame) -> pd.DataFrame:
         result.get("年均股息", None), errors="coerce"
     )
     return result[["code", "avg_dividend_per_10"]]
-

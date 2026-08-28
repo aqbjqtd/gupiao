@@ -186,9 +186,13 @@ def _build_kline(df: pd.DataFrame, **col_map) -> list[dict]:
     """从 DataFrame 构建标准 K 线输出，含 MA5/MA20/MA60。"""
     df = df.sort_values(col_map["date_col"])
     close_series = df[col_map["close_col"]].astype(float)
+    # 显式格式化为 YYYY-MM-DD：akshare 日期列可能是 date/Timestamp/字符串，
+    # str() 在 Timestamp 下会带 "00:00:00" 破坏前端日期解析。
+    dates = pd.to_datetime(df[col_map["date_col"]]).dt.strftime("%Y-%m-%d").tolist()
 
     def _ma(n: int) -> list:
-        return (close_series.rolling(window=n).mean().round(2).tolist()
+        # 与新浪降级源的本地 MA 计算口径一致（round(4)）
+        return (close_series.rolling(window=n).mean().round(4).tolist()
                 if len(close_series) >= n else [None] * len(close_series))
 
     ma5 = _ma(5)
@@ -199,7 +203,7 @@ def _build_kline(df: pd.DataFrame, **col_map) -> list[dict]:
     for i in range(len(df)):
         r = df.iloc[i]
         rows.append({
-            "date": str(r[col_map["date_col"]]),
+            "date": dates[i],
             "open": clean_float(r[col_map["open_col"]]),
             "high": clean_float(r[col_map["high_col"]]),
             "low": clean_float(r[col_map["low_col"]]),
